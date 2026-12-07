@@ -35,3 +35,14 @@ El archivo de ejemplo es `example.env.dist`; copiarlo a `.env` y cambiar la cont
 Los dos primeros comandos son de preparación, no se necesitan en cada arranque. Las pruebas usan bases temporales y las eliminan al terminar. Las de integración necesitan ambas instancias de PostgreSQL y las dependencias del servicio de usuarios.
 
 Las entradas rechazan campos desconocidos, precios con más de dos decimales y nulos en campos obligatorios. Las relaciones de productos o categorías eliminados no aparecen en consultas. Un fallo de autenticación externa impide la operación; no se autoriza por omisión.
+
+## Endpoints internos de stock
+
+Order Service reserva y devuelve stock mediante dos endpoints que no forman parte de la API pública y no aparecen en Swagger:
+
+| Endpoint | Uso |
+|---|---|
+| `POST /api/v1/internal/products/{id}/reserve-stock` | Descuenta `cantidad` en una sola sentencia atómica (`UPDATE … WHERE stock >= cantidad`) y devuelve SKU, nombre y precio vigentes. Responde 409 si no hay stock y 404 si el producto no existe o está inactivo. |
+| `POST /api/v1/internal/products/{id}/release-stock` | Devuelve `cantidad` al stock cuando un pedido se cancela o no llega a registrarse. |
+
+No aceptan el JWT de los usuarios: exigen la cabecera `X-Service-Token` con el valor de `INTERNAL_SERVICE_TOKEN`, que debe ser el mismo en el `.env` de pedidos. Si la variable no está definida, responden 503.

@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Modelado BD SecureShop</title>
+<style>
+  body { font-family: Arial, sans-serif; font-size: 10pt; background: #ffffff; color: #000000; margin: 24px; line-height: 1.4; }
+  h2 { font-size: 13pt; margin: 22px 0 6px; }
+  h3 { font-size: 11pt; margin: 18px 0 6px; }
+  p { margin: 6px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; }
+  th, td { border: 1px solid #000000; padding: 5px 6px; vertical-align: top; text-align: left; }
+  th { background: #d9d9d9; font-weight: bold; }
+  td.grp { font-weight: bold; vertical-align: middle; }
+  code { font-family: "Courier New", monospace; }
+</style>
+</head>
+<body>
+
+<h2>Modelado de las bases de datos de SecureShop</h2>
+<p>SecureShop aplica el patrón de una base de datos por microservicio. Las bases de usuarios y de productos ya se encontraban implementadas, por lo que se documentan tal como están. La base de pedidos se diseñó para el nuevo Order Service. Las tres bases son independientes: ningún servicio accede a la base de otro y la información se comparte únicamente a través de las API.</p>
+
+<h3>Resumen de las bases de datos</h3>
+<table>
+<thead>
+<tr><th>Base de datos</th><th>Microservicio dueño</th><th>Tecnología</th><th>Tablas</th><th>Datos sensibles</th><th>Estado</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><b>user_db</b></td>
+<td>User Service</td>
+<td>PostgreSQL (puerto 5432), NestJS con TypeORM</td>
+<td>users, roles, user_roles</td>
+<td>Cédula, nombres, fecha de nacimiento, correo, teléfono y contraseña (almacenada como hash Argon2id).</td>
+<td>Implementada</td>
+</tr>
+<tr>
+<td><b>product_db</b></td>
+<td>Product Service</td>
+<td>PostgreSQL (puerto 5433), FastAPI con SQLAlchemy</td>
+<td>products, categories, product_categories</td>
+<td>Precios y stock: su integridad es crítica, ya que de ellos dependen los montos de los pedidos.</td>
+<td>Implementada</td>
+</tr>
+<tr>
+<td><b>order_db</b></td>
+<td>Order Service</td>
+<td>PostgreSQL (puerto 5434), FastAPI con SQLAlchemy</td>
+<td>orders, order_items, order_status_history</td>
+<td>Historial de compras de cada cliente, dirección de envío y montos pagados.</td>
+<td>Implementada (nueva)</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Estructura de user_db (existente)</h3>
+<table>
+<thead>
+<tr><th>Tabla</th><th>Campos</th><th>Restricciones</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><b>users</b></td>
+<td>id, cedula, nombres, apellidos, fecha_nacimiento, username, email, telefono, password, estado, token_version, version, fecha_creacion, fecha_actualizacion, fecha_eliminacion</td>
+<td>Clave primaria UUID. Valores únicos en cédula, username, email y teléfono. CHECK que exige 10 dígitos en cédula y teléfono. La contraseña se guarda como hash y se excluye de las respuestas. El campo token_version permite invalidar los tokens al cerrar sesión o cambiar la contraseña.</td>
+</tr>
+<tr>
+<td><b>roles</b></td>
+<td>id, rol, estado, version, fecha_creacion, fecha_actualizacion, fecha_eliminacion</td>
+<td>Clave primaria UUID. Nombre del rol único (ADMIN, OPERADOR, CLIENTE).</td>
+</tr>
+<tr>
+<td><b>user_roles</b></td>
+<td>user_id, role_id, fecha_asignacion, estado, version, fecha_actualizacion</td>
+<td>Clave primaria compuesta (user_id, role_id). Claves foráneas hacia users y roles con eliminación en cascada.</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Estructura de product_db (existente)</h3>
+<table>
+<thead>
+<tr><th>Tabla</th><th>Campos</th><th>Restricciones</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><b>products</b></td>
+<td>id, sku, nombre, descripcion, marca, precio_venta, stock, stock_minimo, estado, fecha_creacion, fecha_actualizacion, fecha_eliminacion</td>
+<td>Clave primaria UUID. SKU único. Precio con formato NUMERIC(10,2). CHECK que impide precios, stock y stock mínimo negativos.</td>
+</tr>
+<tr>
+<td><b>categories</b></td>
+<td>id, codigo, nombre, descripcion, estado, fecha_creacion, fecha_actualizacion, fecha_eliminacion</td>
+<td>Clave primaria UUID. Código único.</td>
+</tr>
+<tr>
+<td><b>product_categories</b></td>
+<td>id, product_id, category_id, estado, fecha_creacion, fecha_actualizacion</td>
+<td>Claves foráneas hacia products y categories con eliminación en cascada. Combinación (product_id, category_id) única.</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Diccionario de datos de order_db (nueva)</h3>
+<table>
+<thead>
+<tr><th>Tabla</th><th>Campo</th><th>Tipo</th><th>Restricciones</th><th>Descripción</th></tr>
+</thead>
+<tbody>
+<!-- orders -->
+<tr>
+<td class="grp" rowspan="13">orders</td>
+<td>id</td><td>UUID</td><td>PK</td>
+<td>Identificador no predecible del pedido.</td>
+</tr>
+<tr>
+<td>numero_pedido</td><td>VARCHAR(20)</td><td>NOT NULL, UNIQUE</td>
+<td>Número legible para el cliente. No se utiliza para consultar pedidos.</td>
+</tr>
+<tr>
+<td>user_id</td><td>UUID</td><td>NOT NULL, índice</td>
+<td>Referencia lógica a users.id de user_db. Se obtiene del token validado por User Service; no es una clave foránea física.</td>
+</tr>
+<tr>
+<td>estado</td><td>VARCHAR(20)</td><td>NOT NULL, DEFAULT 'PENDIENTE', CHECK en (PENDIENTE, PAGADO, ENVIADO, ENTREGADO, CANCELADO)</td>
+<td>Estado actual del pedido. Las transiciones permitidas se validan en el backend.</td>
+</tr>
+<tr>
+<td>subtotal</td><td>NUMERIC(12,2)</td><td>NOT NULL, CHECK ≥ 0</td>
+<td>Suma de las líneas del pedido, calculada en el servidor.</td>
+</tr>
+<tr>
+<td>impuesto</td><td>NUMERIC(12,2)</td><td>NOT NULL, CHECK ≥ 0</td>
+<td>Impuesto calculado en el servidor.</td>
+</tr>
+<tr>
+<td>total</td><td>NUMERIC(12,2)</td><td>NOT NULL, CHECK (total = subtotal + impuesto)</td>
+<td>Monto final. Nunca se toma de los datos enviados por el cliente.</td>
+</tr>
+<tr>
+<td>direccion_envio</td><td>VARCHAR(255)</td><td>NOT NULL</td>
+<td>Dato personal. Solo es visible para el dueño del pedido y el administrador.</td>
+</tr>
+<tr>
+<td>idempotency_key</td><td>VARCHAR(64)</td><td>NOT NULL, UNIQUE (user_id, idempotency_key)</td>
+<td>Evita que un reintento o un envío repetido genere pedidos duplicados.</td>
+</tr>
+<tr>
+<td>request_id</td><td>VARCHAR(64)</td><td>NOT NULL</td>
+<td>Identificador de la solicitud (X-Request-Id) que permite rastrearla entre servicios.</td>
+</tr>
+<tr>
+<td>version</td><td>INTEGER</td><td>NOT NULL, DEFAULT 1</td>
+<td>Control de concurrencia optimista para evitar actualizaciones simultáneas inconsistentes.</td>
+</tr>
+<tr>
+<td>fecha_creacion</td><td>TIMESTAMPTZ</td><td>NOT NULL, DEFAULT now()</td>
+<td>Fecha y hora de creación.</td>
+</tr>
+<tr>
+<td>fecha_actualizacion</td><td>TIMESTAMPTZ</td><td>NOT NULL, DEFAULT now()</td>
+<td>Fecha y hora del último cambio. Los pedidos no se eliminan: se cancelan. Un trigger bloquea cualquier DELETE.</td>
+</tr>
+<!-- order_items -->
+<tr>
+<td class="grp" rowspan="8">order_items</td>
+<td>id</td><td>UUID</td><td>PK</td>
+<td>Identificador de la línea del pedido.</td>
+</tr>
+<tr>
+<td>order_id</td><td>UUID</td><td>NOT NULL, FK → orders.id (ON DELETE RESTRICT)</td>
+<td>Pedido al que pertenece la línea.</td>
+</tr>
+<tr>
+<td>product_id</td><td>UUID</td><td>NOT NULL, UNIQUE (order_id, product_id)</td>
+<td>Referencia lógica a products.id de product_db. Su existencia se valida con Product Service.</td>
+</tr>
+<tr>
+<td>sku</td><td>VARCHAR(50)</td><td>NOT NULL</td>
+<td>Copia del SKU al momento de la compra.</td>
+</tr>
+<tr>
+<td>nombre_producto</td><td>VARCHAR(150)</td><td>NOT NULL</td>
+<td>Copia del nombre al momento de la compra.</td>
+</tr>
+<tr>
+<td>precio_unitario</td><td>NUMERIC(12,2)</td><td>NOT NULL, CHECK ≥ 0</td>
+<td>Copia del precio_venta obtenido de Product Service. Así, un cambio posterior de precio no altera los pedidos ya realizados.</td>
+</tr>
+<tr>
+<td>cantidad</td><td>INTEGER</td><td>NOT NULL, CHECK (cantidad &gt; 0 AND cantidad ≤ 100)</td>
+<td>Unidades solicitadas, con un máximo por línea.</td>
+</tr>
+<tr>
+<td>subtotal</td><td>NUMERIC(12,2)</td><td>NOT NULL, CHECK (subtotal = precio_unitario * cantidad)</td>
+<td>Subtotal de la línea, calculado en el servidor. Las líneas no se pueden modificar ni eliminar una vez registradas (trigger).</td>
+</tr>
+<!-- order_status_history -->
+<tr>
+<td class="grp" rowspan="7">order_status_history</td>
+<td>id</td><td>UUID</td><td>PK</td>
+<td>Identificador del registro de auditoría.</td>
+</tr>
+<tr>
+<td>order_id</td><td>UUID</td><td>NOT NULL, FK → orders.id (ON DELETE RESTRICT)</td>
+<td>Pedido cuyo estado cambió.</td>
+</tr>
+<tr>
+<td>estado_anterior</td><td>VARCHAR(20)</td><td>NULL</td>
+<td>Estado previo. Es nulo en la creación del pedido.</td>
+</tr>
+<tr>
+<td>estado_nuevo</td><td>VARCHAR(20)</td><td>NOT NULL, CHECK en los mismos estados de orders</td>
+<td>Estado asignado.</td>
+</tr>
+<tr>
+<td>cambiado_por</td><td>UUID</td><td>NOT NULL</td>
+<td>Identificador del usuario que realizó el cambio, obtenido del token.</td>
+</tr>
+<tr>
+<td>request_id</td><td>VARCHAR(64)</td><td>NOT NULL</td>
+<td>Solicitud que originó el cambio.</td>
+</tr>
+<tr>
+<td>fecha_cambio</td><td>TIMESTAMPTZ</td><td>NOT NULL, DEFAULT now()</td>
+<td>Fecha y hora del cambio. La tabla es de solo inserción: un trigger de la base de datos bloquea cualquier UPDATE o DELETE sobre ella.</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Intercambio de información entre las bases</h3>
+<table>
+<thead>
+<tr><th>Origen</th><th>Destino</th><th>Información compartida</th><th>Mecanismo</th><th>Validación</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Order Service</td>
+<td>User Service</td>
+<td>Identidad del usuario, roles y estado de la cuenta.</td>
+<td>GET /api/v1/auth/me con el token del cliente, siguiendo el mismo esquema que ya utiliza Product Service.</td>
+<td>Se rechaza la solicitud si el token es inválido o la cuenta está desactivada. El user_id del pedido nunca se toma del cuerpo de la solicitud.</td>
+</tr>
+<tr>
+<td>Order Service</td>
+<td>Product Service</td>
+<td>Existencia, estado, precio y stock de cada producto.</td>
+<td>GET /api/v1/products/{id}</td>
+<td>El producto debe estar activo y tener stock suficiente. Su precio, SKU y nombre se copian en order_items.</td>
+</tr>
+<tr>
+<td>Order Service</td>
+<td>Product Service</td>
+<td>Descuento del stock vendido.</td>
+<td>POST /api/v1/internal/products/{id}/reserve-stock y /release-stock, autenticados con un token de servicio (cabecera X-Service-Token) y ocultos en Swagger.</td>
+<td>Product Service descuenta el stock en una sola operación atómica que solo se ejecuta si hay unidades suficientes (UPDATE … WHERE stock ≥ cantidad). Si el pedido falla después del descuento, el stock se devuelve.</td>
+</tr>
+<tr>
+<td>Product Service</td>
+<td>User Service</td>
+<td>Identidad y roles del usuario.</td>
+<td>GET /api/v1/auth/me (ya implementado).</td>
+<td>Los roles se consultan en cada solicitud, por lo que un cambio de rol surte efecto inmediatamente.</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Reglas de independencia</h3>
+<ul>
+<li>Cada base de datos tiene su propio usuario, con permisos únicamente sobre las tablas de su servicio.</li>
+<li>No existen claves foráneas ni consultas JOIN entre bases distintas. Las referencias entre ellas son identificadores UUID que se verifican mediante las API.</li>
+<li>Order Service guarda una copia de los datos del producto al momento de la compra, de modo que el historial de pedidos no depende de cambios posteriores en el catálogo.</li>
+<li>Las bases solo aceptan conexiones desde la red interna; únicamente el API Gateway queda expuesto.</li>
+</ul>
+
+</body>
+</html>

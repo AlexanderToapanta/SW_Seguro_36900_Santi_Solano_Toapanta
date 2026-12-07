@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Inyección SQL y controles</title>
+<style>
+  body { font-family: Arial, sans-serif; font-size: 10pt; background: #ffffff; color: #000000; margin: 24px; line-height: 1.4; }
+  h2 { font-size: 13pt; margin: 22px 0 6px; }
+  h3 { font-size: 11pt; margin: 18px 0 6px; }
+  p { margin: 6px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; }
+  th, td { border: 1px solid #000000; padding: 5px 6px; vertical-align: top; text-align: left; }
+  th { background: #d9d9d9; font-weight: bold; }
+  td.grp { font-weight: bold; vertical-align: middle; }
+  code { font-family: "Courier New", monospace; font-size: 9pt; }
+</style>
+</head>
+<body>
+
+<h2>Inyección SQL y controles por capa en SecureShop</h2>
+<p>En esta sección se analiza qué ocurriría si un atacante lograra realizar inserciones o modificaciones mediante inyección SQL en cada una de las tres bases de datos, y qué controles se aplican en cada capa del sistema para evitarlo.</p>
+
+<h3>Escenarios de inyección SQL por base de datos</h3>
+<table>
+<thead>
+<tr><th>Base de datos</th><th>Punto de entrada</th><th>Ejemplo de inyección</th><th>Consecuencia si tiene éxito</th><th>Alcance sobre las demás bases</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><b>user_db</b></td>
+<td>Campo identifier del inicio de sesión y campos del registro de usuarios.</td>
+<td><code>' OR '1'='1' --</code> en el inicio de sesión, o <code>'); INSERT INTO user_roles (user_id, role_id) VALUES ('&lt;id_atacante&gt;', '&lt;id_rol_ADMIN&gt;'); --</code> en el registro.</td>
+<td>Inicio de sesión sin contraseña, robo de datos personales (cédulas, correos, teléfonos) e inserción de un rol ADMIN para el atacante.</td>
+<td>Es la más grave: aunque la inyección ocurre solo en user_db, Product Service y Order Service consultan los roles en User Service. Un rol ADMIN insertado de forma fraudulenta sería aceptado por los tres servicios.</td>
+</tr>
+<tr>
+<td><b>product_db</b></td>
+<td>Campos de registro o actualización de productos y parámetros de búsqueda del catálogo.</td>
+<td><code>'; UPDATE products SET precio_venta = 0.01; --</code> en el nombre o la descripción de un producto.</td>
+<td>Precios y stock alterados, productos eliminados o categorías reasignadas.</td>
+<td>Se propaga a order_db de forma indirecta: los pedidos creados después de la inyección copiarían el precio manipulado en order_items.</td>
+</tr>
+<tr>
+<td><b>order_db</b></td>
+<td>Dirección de envío al crear un pedido y filtros del listado de pedidos.</td>
+<td><code>PAGADO' OR '1'='1</code> en el filtro de estado del listado, o <code>'; UPDATE orders SET estado = 'PAGADO' WHERE user_id = '&lt;id_atacante&gt;'; --</code> en la dirección de envío.</td>
+<td>Exposición de los pedidos de todos los clientes y pedidos marcados como pagados sin haberlo sido.</td>
+<td>Queda contenida en order_db, siempre que el servicio use un usuario de base de datos propio y sin privilegios de superusuario.</td>
+</tr>
+</tbody>
+</table>
+<p>Si los tres servicios compartieran un mismo usuario de PostgreSQL con privilegios de superusuario, una sola inyección podría leer o modificar cualquier base e incluso ejecutar comandos en el servidor mediante <code>COPY … FROM PROGRAM</code>. Por esta razón, el aislamiento de credenciales por servicio forma parte del diseño.</p>
+
+<h3>Por qué la inyección no funciona en el código actual</h3>
+<p>Los servicios de usuarios y productos acceden a la base de datos mediante ORM (TypeORM y SQLAlchemy), que envían los datos como parámetros y no como parte del texto SQL. Por ejemplo, la consulta del inicio de sesión de User Service utiliza un parámetro con nombre:</p>
+<table>
+<thead>
+<tr><th>Forma vulnerable (concatenación)</th><th>Forma segura (utilizada en User Service)</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"SELECT * FROM users WHERE username = '" + identifier + "'"</code></td>
+<td><code>.where('LOWER(user.username) = :identifier', { identifier })</code></td>
+</tr>
+<tr>
+<td>El texto <code>' OR '1'='1' --</code> se convierte en parte de la instrucción SQL y cambia su lógica.</td>
+<td>El mismo texto se trata como un valor: el sistema busca un usuario llamado literalmente <code>' OR '1'='1' --</code>, que no existe.</td>
+</tr>
+</tbody>
+</table>
+<p>Order Service sigue la misma regla: todas sus consultas se realizan mediante SQLAlchemy. En la prueba de integración de los tres servicios se envió el texto <code>'; UPDATE orders SET estado = 'PAGADO'; --</code> como dirección de envío: se almacenó como texto y ningún pedido cambió de estado.</p>
+
+<h3>Controles por capa</h3>
+<table>
+<thead>
+<tr><th>Capa</th><th>Control</th><th>Qué evita</th><th>Aplicación en SecureShop</th></tr>
+</thead>
+<tbody>
+<!-- Front -->
+<tr>
+<td class="grp" rowspan="3">Frontend</td>
+<td>Validación de formularios (tipo, longitud, formato y campos obligatorios).</td>
+<td>Errores del usuario y datos mal formados.</td>
+<td>Por ejemplo, la cantidad debe ser mayor que cero y la cédula debe tener 10 dígitos. No se considera un control de seguridad, ya que un atacante puede enviar la solicitud directamente con herramientas como Postman y omitir el formulario.</td>
+</tr>
+<tr>
+<td>Escape de la información mostrada y política de seguridad de contenido (CSP).</td>
+<td>Ataques XSS que roban el token.</td>
+<td>Mostrar los datos como texto y no como HTML, y limitar los scripts que puede ejecutar la página.</td>
+</tr>
+<tr>
+<td>Almacenamiento seguro del token.</td>
+<td>Robo del JWT.</td>
+<td>Guardar el token en memoria o en una cookie HttpOnly, no en localStorage.</td>
+</tr>
+<!-- Back -->
+<tr>
+<td class="grp" rowspan="5">Backend</td>
+<td>Validación de entradas con listas blancas.</td>
+<td>Campos extra (como roles o total) y formatos inválidos.</td>
+<td>User Service rechaza campos no declarados (whitelist y forbidNonWhitelisted) y Product Service usa esquemas Pydantic con extra="forbid". Order Service aceptará solo product_id, cantidad, dirección de envío y clave de idempotencia.</td>
+</tr>
+<tr>
+<td>Consultas parametrizadas mediante ORM.</td>
+<td>Inyección SQL.</td>
+<td>TypeORM en User Service, SQLAlchemy en Product Service y el mismo criterio en Order Service.</td>
+</tr>
+<tr>
+<td>Autorización por rol y por propietario.</td>
+<td>Elevación de privilegios y acceso a pedidos ajenos.</td>
+<td>Cada servicio verifica los roles vigentes en cada solicitud. Order Service filtra los pedidos por el user_id obtenido del token.</td>
+</tr>
+<tr>
+<td>Cálculo de valores críticos en el servidor.</td>
+<td>Manipulación de precios y totales.</td>
+<td>Order Service obtiene el precio de Product Service y calcula subtotal, impuesto y total.</td>
+</tr>
+<tr>
+<td>Manejo centralizado de errores.</td>
+<td>Filtración de consultas SQL o de la configuración interna.</td>
+<td>Respuestas genéricas ante errores; el detalle solo queda en los logs.</td>
+</tr>
+<!-- BD -->
+<tr>
+<td class="grp" rowspan="4">Base de datos</td>
+<td>Usuario propio por servicio con mínimo privilegio.</td>
+<td>Que una inyección alcance otras tablas o bases.</td>
+<td>user_app solo accede a user_db, product_user a product_db y order_user a order_db. Ninguno es superusuario ni puede crear o eliminar tablas.</td>
+</tr>
+<tr>
+<td>Restricciones CHECK, UNIQUE, NOT NULL y claves foráneas.</td>
+<td>Datos inválidos, incluso si superan las capas anteriores.</td>
+<td>Precio y stock no negativos, cédula de 10 dígitos, total igual a subtotal más impuesto y cantidad entre 1 y 100.</td>
+</tr>
+<tr>
+<td>Tablas de auditoría de solo inserción.</td>
+<td>Que se borre la evidencia de un ataque.</td>
+<td>Triggers en order_db bloquean cualquier UPDATE o DELETE sobre order_status_history y order_items, y el borrado de pedidos, incluso si la instrucción se ejecuta directamente en la base.</td>
+</tr>
+<tr>
+<td>Red privada, conexiones cifradas y respaldos cifrados.</td>
+<td>Acceso directo a la base y robo de copias de seguridad.</td>
+<td>Las bases solo escuchan en la red interna (actualmente en 127.0.0.1) y los respaldos se almacenan cifrados.</td>
+</tr>
+<!-- Multibase -->
+<tr>
+<td class="grp" rowspan="4">Consulta multibase</td>
+<td>Composición de datos mediante API, sin JOIN entre bases.</td>
+<td>Que un servicio dependa del esquema o de las credenciales de otro.</td>
+<td>Order Service consulta a User Service y a Product Service por HTTP; nunca se conecta a sus bases.</td>
+</tr>
+<tr>
+<td>Autenticación entre servicios.</td>
+<td>Suplantación de un microservicio.</td>
+<td>Los endpoints internos de stock exigen un token de servicio (X-Service-Token) que solo conoce Order Service y no aceptan el JWT de los usuarios. En producción se complementaría con mTLS.</td>
+</tr>
+<tr>
+<td>Validación de las respuestas de otros servicios.</td>
+<td>Que un servicio caído o comprometido introduzca datos falsos.</td>
+<td>Se valida el formato de cada respuesta, se aplican tiempos máximos de espera y, si falla, se responde 503 sin guardar datos. Product Service ya aplica este comportamiento con User Service.</td>
+</tr>
+<tr>
+<td>Consistencia entre bases.</td>
+<td>Ventas sin stock o stock descontado sin pedido.</td>
+<td>Descuento atómico del stock en product_db y devolución del stock si el pedido no se registra en order_db.</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Recorrido de validación al crear un pedido</h3>
+<p>Para mostrar cómo actúan los controles en conjunto, se describe el recorrido de una solicitud de creación de pedido:</p>
+<table>
+<thead>
+<tr><th>Paso</th><th>Capa</th><th>Validación o control</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td>Frontend</td><td>El formulario verifica que la cantidad sea mayor que cero y que la dirección de envío no esté vacía.</td></tr>
+<tr><td>2</td><td>API Gateway</td><td>Exige HTTPS, aplica el límite de solicitudes, rechaza cuerpos demasiado grandes y comprueba que exista un token.</td></tr>
+<tr><td>3</td><td>Order Service</td><td>Consulta /auth/me en User Service para obtener el user_id, los roles y el estado de la cuenta.</td></tr>
+<tr><td>4</td><td>Order Service</td><td>Valida el cuerpo de la solicitud y rechaza campos no permitidos como total, precio o user_id.</td></tr>
+<tr><td>5</td><td>Order Service y Product Service</td><td>Obtiene el precio, el estado y el stock de cada producto, y valida el formato de la respuesta.</td></tr>
+<tr><td>6</td><td>Product Service y product_db</td><td>Descuenta el stock en una operación atómica que falla si no hay unidades suficientes.</td></tr>
+<tr><td>7</td><td>Order Service</td><td>Calcula los subtotales, el impuesto y el total, y registra el pedido mediante consultas parametrizadas dentro de una transacción.</td></tr>
+<tr><td>8</td><td>order_db</td><td>Las restricciones CHECK y UNIQUE (incluida la clave de idempotencia) rechazan valores inválidos o pedidos duplicados.</td></tr>
+<tr><td>9</td><td>Auditoría</td><td>Se registra el cambio de estado en order_status_history y en los logs, con el identificador de la solicitud.</td></tr>
+</tbody>
+</table>
+
+</body>
+</html>

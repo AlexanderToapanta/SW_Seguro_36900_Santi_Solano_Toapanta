@@ -1,4 +1,5 @@
 from sqlalchemy import URL
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #
@@ -35,6 +36,14 @@ class Settings(BaseSettings):
     USER_SERVICE_AUTH_ME_PATH: str = "/api/v1/auth/me"
 
     USER_SERVICE_TIMEOUT_SECONDS: float = 3.0
+
+    # ==========================================
+    # Comunicación interna entre servicios
+    # ==========================================
+
+    # Secreto compartido con Order Service. Si no se define,
+    # los endpoints internos de stock responden 503.
+    INTERNAL_SERVICE_TOKEN: str | None = Field(default=None, min_length=32)
 
     model_config = SettingsConfigDict(
         env_file=".env",

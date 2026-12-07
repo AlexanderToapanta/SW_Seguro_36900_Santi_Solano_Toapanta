@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>STRIDE SecureShop</title>
+<style>
+  body { font-family: Arial, sans-serif; font-size: 10pt; background: #ffffff; color: #000000; margin: 24px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #000000; padding: 5px 6px; vertical-align: top; text-align: left; }
+  th { background: #d9d9d9; font-weight: bold; }
+  td.cat { font-weight: bold; vertical-align: middle; text-align: center; }
+</style>
+</head>
+<body>
+<table>
+<thead>
+<tr><th>Categoría</th><th>Amenaza</th><th>Escenario</th><th>Riesgo</th><th>Mitigación</th></tr>
+</thead>
+<tbody>
+
+<!-- ===================== S ===================== -->
+<tr>
+<td class="cat" rowspan="7">S – Spoofing (suplantación)</td>
+<td>Suplantación de identidad mediante credenciales filtradas o fuerza bruta.</td>
+<td>Un atacante utiliza credenciales filtradas en otros sitios o prueba contraseñas de forma automatizada contra el inicio de sesión, con el fin de acceder a la cuenta de un cliente y realizar pedidos a su nombre.</td>
+<td>Alto: acceso no autorizado y compras fraudulentas.</td>
+<td>Limitar los intentos de inicio de sesión, aplicar bloqueos temporales, exigir contraseñas robustas e implementar autenticación multifactor (MFA), obligatoria para los administradores.</td>
+</tr>
+<tr>
+<td>Robo y reutilización del token JWT.</td>
+<td>Un atacante obtiene el token de un cliente mediante un ataque XSS o interceptando una conexión sin cifrar, y lo utiliza para enviar solicitudes al API Gateway como si fuera el usuario legítimo.</td>
+<td>Alto: ejecución de operaciones en nombre de la víctima.</td>
+<td>Utilizar HTTPS en todas las comunicaciones, emitir tokens de corta duración, invalidarlos al cerrar sesión y evitar su almacenamiento en localStorage.</td>
+</tr>
+<tr>
+<td>Suplantación del API Gateway.</td>
+<td>Un atacante se comunica directamente con los puertos de los microservicios haciéndose pasar por el API Gateway, con el fin de evadir sus controles.</td>
+<td>Alto: evasión de los controles de seguridad.</td>
+<td>Exponer únicamente el API Gateway, mantener los microservicios dentro de una red interna y autenticar las comunicaciones mediante mTLS.</td>
+</tr>
+<tr>
+<td>Suplantación de un microservicio.</td>
+<td>Un servicio malicioso se hace pasar por Product Service o User Service y entrega a Order Service precios falsos o validaciones de usuario fraudulentas.</td>
+<td>Alto: generación de pedidos fraudulentos y accesos indebidos.</td>
+<td>Autenticar las comunicaciones entre microservicios mediante certificados digitales (mTLS) y validar el formato de las respuestas recibidas.</td>
+</tr>
+<tr>
+<td>Suplantación de la base de datos.</td>
+<td>Un atacante consigue que un microservicio se conecte a una instancia falsa de PostgreSQL que responde como si fuera la base de datos legítima.</td>
+<td>Alto: aceptación de información fraudulenta y exposición de credenciales.</td>
+<td>Verificar los certificados del servidor de base de datos, proteger la configuración de conexión y restringir el acceso a la red.</td>
+</tr>
+<tr>
+<td>Suplantación mediante sesiones abandonadas.</td>
+<td>Una persona utiliza un equipo compartido en el que un cliente dejó abierta su sesión de SecureShop.</td>
+<td>Alto: ejecución de operaciones en nombre del usuario legítimo.</td>
+<td>Implementar el cierre automático de sesión por inactividad y solicitar una nueva autenticación para las operaciones sensibles.</td>
+</tr>
+<tr>
+<td>Uso de una cuenta desactivada.</td>
+<td>Una persona continúa utilizando una sesión previamente autorizada después de que su cuenta fue desactivada, debido a que el sistema no comprueba el estado actual de la cuenta.</td>
+<td>Alto: acceso de usuarios que ya no deberían estar autorizados.</td>
+<td>Verificar el estado de la cuenta en cada solicitud autenticada e invalidar sus sesiones al momento de desactivarla.</td>
+</tr>
+
+<!-- ===================== T ===================== -->
+<tr>
+<td class="cat" rowspan="7">T – Tampering (manipulación)</td>
+<td>Manipulación de precios y cantidades del pedido.</td>
+<td>Un cliente modifica la solicitud HTTP de creación de pedido para enviar un total de 0.01, cantidades negativas o cantidades superiores al stock disponible.</td>
+<td>Alto: pérdidas económicas e inconsistencias en el inventario.</td>
+<td>Calcular precios y totales en el backend consultando a Product Service, ignorar los importes enviados por el cliente, validar cantidades y stock, y definir restricciones CHECK en la base de datos.</td>
+</tr>
+<tr>
+<td>Manipulación del identificador del usuario.</td>
+<td>Un cliente cambia el identificador del usuario en la solicitud de creación de pedido para registrarlo a nombre de otra persona.</td>
+<td>Alto: generación de pedidos a nombre de terceros.</td>
+<td>Obtener el identificador del usuario exclusivamente desde el token JWT validado e ignorar el valor enviado en la solicitud.</td>
+</tr>
+<tr>
+<td>Manipulación de la base de datos mediante inyección SQL.</td>
+<td>Un atacante introduce instrucciones como '; UPDATE products SET price = 0; -- en los campos de registro o actualización de productos.</td>
+<td>Crítico: modificación o eliminación de productos, precios e inventario.</td>
+<td>Utilizar consultas parametrizadas mediante ORM (TypeORM y SQLAlchemy), validar todas las entradas y limitar los permisos del usuario de base de datos.</td>
+</tr>
+<tr>
+<td>Manipulación del token JWT.</td>
+<td>Un atacante modifica el contenido del token para asignarse el rol ADMIN o cambia su algoritmo a "none" para evitar la verificación de la firma.</td>
+<td>Alto: obtención de permisos que no le corresponden.</td>
+<td>Verificar la firma con un algoritmo fijo y una clave robusta, y consultar los roles vigentes en la base de datos en lugar de confiar en el contenido del token.</td>
+</tr>
+<tr>
+<td>Manipulación del inventario mediante condiciones de carrera.</td>
+<td>Dos clientes solicitan al mismo tiempo las últimas unidades de un producto y ambos pedidos son aceptados.</td>
+<td>Alto: inconsistencias en el inventario y ventas superiores al stock disponible.</td>
+<td>Implementar transacciones, bloqueos de registros y operaciones atómicas de reserva de stock.</td>
+</tr>
+<tr>
+<td>Alteración de las relaciones entre productos y categorías.</td>
+<td>Una solicitud manipulada asocia un producto con categorías que no le corresponden.</td>
+<td>Medio: pérdida de integridad y clasificación incorrecta del catálogo.</td>
+<td>Validar las asociaciones permitidas, aplicar claves foráneas y verificar las reglas de negocio.</td>
+</tr>
+<tr>
+<td>Manipulación de archivos de configuración.</td>
+<td>Una persona con acceso indebido modifica las variables de entorno que definen las conexiones entre los microservicios.</td>
+<td>Crítico: alteración del funcionamiento y de la comunicación del sistema.</td>
+<td>Restringir los permisos sobre los archivos de configuración, verificar su integridad y controlar que solo se apliquen cambios autorizados.</td>
+</tr>
+
+<!-- ===================== R ===================== -->
+<tr>
+<td class="cat" rowspan="7">R – Repudiation (repudio)</td>
+<td>Repudio de la creación de pedidos.</td>
+<td>Un cliente realiza un pedido y posteriormente niega haberlo solicitado.</td>
+<td>Medio: dificultad para resolver disputas comerciales.</td>
+<td>Registrar en logs de auditoría protegidos el identificador del usuario obtenido del token, la fecha, la hora, la dirección IP y el identificador de la solicitud.</td>
+</tr>
+<tr>
+<td>Repudio de la actualización de productos.</td>
+<td>Un administrador u operador modifica el precio de un producto y posteriormente niega haber realizado el cambio.</td>
+<td>Medio: pérdida de trazabilidad y de responsabilidad.</td>
+<td>Registrar en logs de solo escritura el valor anterior, el valor nuevo, el usuario responsable y la fecha del cambio.</td>
+</tr>
+<tr>
+<td>Repudio de la eliminación de productos.</td>
+<td>Un administrador elimina un producto del catálogo y posteriormente niega haber ejecutado la operación.</td>
+<td>Medio: dificultad para determinar al responsable de la pérdida de información.</td>
+<td>Registrar el identificador del producto, el responsable, la fecha y el motivo de la eliminación.</td>
+</tr>
+<tr>
+<td>Repudio del registro de usuarios.</td>
+<td>Una persona registra una cuenta y posteriormente niega haber realizado dicho registro.</td>
+<td>Medio: dificultad para investigar registros fraudulentos.</td>
+<td>Verificar el correo electrónico del usuario y mantener registros de auditoría.</td>
+</tr>
+<tr>
+<td>Repudio de la desactivación de usuarios.</td>
+<td>Un administrador desactiva una cuenta en User Service y posteriormente niega haber realizado dicha acción.</td>
+<td>Medio: falta de evidencia para resolver los reclamos de los usuarios.</td>
+<td>Implementar auditorías sobre los cambios de estado de las cuentas.</td>
+</tr>
+<tr>
+<td>Repudio de intentos de acceso no autorizado.</td>
+<td>Un usuario intenta acceder a recursos restringidos y posteriormente niega haber realizado dichas solicitudes.</td>
+<td>Medio: dificultad para investigar incidentes de seguridad.</td>
+<td>Registrar los intentos de acceso denegados con la identidad, la dirección IP, la fecha y el recurso solicitado.</td>
+</tr>
+<tr>
+<td>Falta de trazabilidad entre microservicios.</td>
+<td>Una solicitud maliciosa recorre el API Gateway, Order Service y Product Service, pero los registros de cada servicio no pueden relacionarse entre sí, lo que impide demostrar la secuencia de acciones.</td>
+<td>Medio: imposibilidad de reconstruir un incidente de extremo a extremo.</td>
+<td>Propagar un identificador de solicitud (X-Request-Id) entre los servicios, centralizar los logs y sincronizar la hora de los servidores.</td>
+</tr>
+
+<!-- ===================== I ===================== -->
+<tr>
+<td class="cat" rowspan="6">I – Information Disclosure (divulgación de información)</td>
+<td>Exposición de información sensible de usuarios.</td>
+<td>User Service devuelve hashes de contraseñas, cédulas y teléfonos al consultar el listado de usuarios.</td>
+<td>Alto: filtración de información confidencial.</td>
+<td>Utilizar DTO de respuesta que excluyan los campos sensibles, paginar los resultados y permitir la consulta solo a los roles autorizados.</td>
+</tr>
+<tr>
+<td>Exposición de pedidos de otros clientes (IDOR).</td>
+<td>Un usuario cambia el identificador del pedido en la URL, por ejemplo de /orders/1045 a /orders/1044, y consulta la información de otro cliente.</td>
+<td>Alto: vulneración de la privacidad de los usuarios.</td>
+<td>Validar que el pedido pertenece al usuario autenticado antes de devolver la información, salvo para el rol de administrador.</td>
+</tr>
+<tr>
+<td>Exposición de información mediante mensajes de error y secretos.</td>
+<td>Una solicitud incorrecta provoca que un microservicio devuelva detalles de su base de datos o configuración interna, o el archivo .env con las credenciales se publica en el repositorio.</td>
+<td>Alto: divulgación de información que facilita otros ataques.</td>
+<td>Gestionar las excepciones de forma centralizada, devolver mensajes de error genéricos, excluir el archivo .env del repositorio y administrar los secretos fuera del código.</td>
+</tr>
+<tr>
+<td>Exposición de información mediante Swagger.</td>
+<td>La documentación de las API queda disponible públicamente y revela operaciones internas destinadas únicamente a los administradores.</td>
+<td>Medio: divulgación de la estructura y de las funcionalidades internas del sistema.</td>
+<td>Restringir el acceso a Swagger en producción y proteger la documentación de las operaciones internas.</td>
+</tr>
+<tr>
+<td>Enumeración de cuentas registradas.</td>
+<td>Un atacante identifica qué correos electrónicos están registrados a partir de las diferencias en las respuestas de autenticación.</td>
+<td>Medio: identificación de usuarios para ataques dirigidos.</td>
+<td>Utilizar mensajes de autenticación genéricos y mantener tiempos de respuesta similares.</td>
+</tr>
+<tr>
+<td>Exposición de copias de seguridad.</td>
+<td>Los respaldos de PostgreSQL quedan almacenados en directorios accesibles para personas no autorizadas.</td>
+<td>Crítico: filtración de información de usuarios, productos y pedidos.</td>
+<td>Cifrar las copias de seguridad, restringir su acceso y establecer políticas de almacenamiento seguro.</td>
+</tr>
+
+<!-- ===================== D ===================== -->
+<tr>
+<td class="cat" rowspan="7">D – Denial of Service (denegación de servicio)</td>
+<td>Saturación del API Gateway.</td>
+<td>Un atacante envía una cantidad excesiva de solicitudes HTTP simultáneas al sistema.</td>
+<td>Alto: indisponibilidad de los microservicios.</td>
+<td>Implementar limitación de solicitudes (rate limiting) por IP y por usuario, limitar las conexiones simultáneas y utilizar la protección contra DDoS del proveedor.</td>
+</tr>
+<tr>
+<td>Saturación de Order Service.</td>
+<td>Un atacante genera pedidos de forma repetida hasta agotar los recursos del microservicio y de su base de datos.</td>
+<td>Alto: interrupción del proceso de compra.</td>
+<td>Limitar las solicitudes por usuario, controlar las conexiones e implementar mecanismos de idempotencia.</td>
+</tr>
+<tr>
+<td>Agotamiento de recursos mediante consultas masivas.</td>
+<td>Un usuario solicita repetidamente el listado completo de productos o usuarios, o envía parámetros como limit=1000000.</td>
+<td>Alto: consumo excesivo de memoria y procesamiento.</td>
+<td>Implementar paginación obligatoria con un límite máximo de registros por consulta.</td>
+</tr>
+<tr>
+<td>Caída en cascada entre microservicios.</td>
+<td>User Service deja de responder y los servicios de productos y pedidos quedan bloqueados esperando su respuesta.</td>
+<td>Medio: indisponibilidad de servicios que no presentaban fallas.</td>
+<td>Configurar tiempos máximos de espera, devolver respuestas 503 controladas e implementar el patrón circuit breaker.</td>
+</tr>
+<tr>
+<td>Agotamiento de recursos mediante solicitudes de gran tamaño.</td>
+<td>Un atacante envía cuerpos JSON excesivamente grandes a los endpoints de los microservicios.</td>
+<td>Alto: consumo excesivo de memoria y capacidad de procesamiento.</td>
+<td>Limitar el tamaño de las solicitudes en el API Gateway y en los microservicios.</td>
+</tr>
+<tr>
+<td>Agotamiento del almacenamiento mediante registros.</td>
+<td>La generación continua de eventos y errores provoca que los archivos de logs ocupen todo el espacio disponible.</td>
+<td>Alto: interrupción de los servicios por falta de almacenamiento.</td>
+<td>Implementar rotación de logs, límites de almacenamiento y políticas de retención.</td>
+</tr>
+<tr>
+<td>Bloqueo prolongado de registros en PostgreSQL.</td>
+<td>Una transacción permanece abierta y bloquea registros necesarios para procesar otros pedidos.</td>
+<td>Alto: interrupción de las operaciones que dependen de los registros bloqueados.</td>
+<td>Configurar tiempos máximos de transacción, gestionar los bloqueos y cerrar correctamente las conexiones.</td>
+</tr>
+
+<!-- ===================== E ===================== -->
+<tr>
+<td class="cat" rowspan="6">E – Elevation of Privilege (elevación de privilegios)</td>
+<td>Acceso a funciones administrativas sin autorización.</td>
+<td>Un cliente utiliza directamente el endpoint de actualización de productos reservado para administradores, o cambia el estado de su pedido a "pagado".</td>
+<td>Alto: modificación no autorizada del catálogo y de los pedidos.</td>
+<td>Implementar control de acceso basado en roles (RBAC) en cada microservicio y no solo en el API Gateway, denegar por defecto y validar las transiciones de estado de los pedidos.</td>
+</tr>
+<tr>
+<td>Asignación no autorizada de privilegios.</td>
+<td>Un usuario añade el atributo "roles": ["ADMIN"] al formulario de registro o de edición de perfil para obtener permisos administrativos.</td>
+<td>Crítico: obtención de privilegios administrativos.</td>
+<td>Rechazar los atributos no permitidos y asignar los roles únicamente desde el backend, mediante operaciones exclusivas del administrador.</td>
+</tr>
+<tr>
+<td>Privilegios excesivos en la base de datos.</td>
+<td>Un atacante compromete un microservicio, por ejemplo mediante inyección SQL, y aprovecha sus credenciales administrativas para acceder a operaciones o bases de datos que no le corresponden.</td>
+<td>Crítico: acceso y modificación no autorizada de información.</td>
+<td>Aplicar el principio de mínimo privilegio y utilizar credenciales independientes por microservicio, sin acceso a las bases de datos de los demás servicios.</td>
+</tr>
+<tr>
+<td>Conservación de privilegios después de un cambio de rol.</td>
+<td>Un usuario que antes era administrador continúa ejecutando operaciones privilegiadas después de ser degradado a cliente, debido a permisos desactualizados.</td>
+<td>Alto: ejecución de operaciones fuera de los permisos actuales.</td>
+<td>Consultar los roles vigentes en cada solicitud, invalidar los permisos almacenados en caché y actualizar las sesiones.</td>
+</tr>
+<tr>
+<td>Elevación de privilegios mediante dependencias vulnerables.</td>
+<td>Una dependencia vulnerable de NestJS o FastAPI permite ejecutar operaciones con los privilegios del proceso del microservicio.</td>
+<td>Crítico: ejecución de código y compromiso del servicio afectado.</td>
+<td>Analizar las dependencias mediante herramientas SCA, actualizar los paquetes vulnerables y ejecutar los servicios con usuarios sin privilegios administrativos.</td>
+</tr>
+<tr>
+<td>Abuso de permisos mediante funcionalidades de depuración.</td>
+<td>Un usuario sin privilegios accede a herramientas internas de depuración que permiten ejecutar operaciones administrativas.</td>
+<td>Crítico: acceso a funcionalidades privilegiadas y posible compromiso del sistema.</td>
+<td>Deshabilitar las herramientas de depuración en producción y restringir el acceso a las interfaces administrativas internas.</td>
+</tr>
+
+</tbody>
+</table>
+</body>
+</html>
