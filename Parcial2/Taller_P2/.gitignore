@@ -1,0 +1,12 @@
+**/.env
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/node_modules/
+**/dist/
+**/coverage/
+**/*.tsbuildinfo
+**/*.log
+
+# Guía personal de ejecución local
+/Instrucciones.md
